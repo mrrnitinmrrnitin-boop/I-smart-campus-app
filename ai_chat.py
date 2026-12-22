@@ -2,7 +2,7 @@ import streamlit as st
 from google import genai
 
 # येथे तुमची Google AI Studio ची API Key टाका
-API_KEY = "AQ.Ab8RN6LE9khrBUn0mAv-NoJZBLhV4ZSODVwb_nPS6p5xJFNnQA"
+API_KEY = st.secrets["GEMINI_API_KEY"]
 client = genai.Client(api_key=API_KEY)
 
 def show_ai_page():
