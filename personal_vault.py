@@ -12,7 +12,8 @@ VAULT_FOLDER = "personal_files"
 if not os.path.exists(VAULT_FOLDER):
     os.makedirs(VAULT_FOLDER)
 
-def record_login(username, role, roll_no=""):
+# --- लॉगिन रेकॉर्ड (नाव, रोल, रोल नंबर आणि Face Photo सह) सेव्ह करणे ---
+def record_login(username, role, roll_no="", face_path=""):
     logs = []
     if os.path.exists(LOGIN_LOG_FILE):
         with open(LOGIN_LOG_FILE, "r", encoding="utf-8") as f:
@@ -22,6 +23,7 @@ def record_login(username, role, roll_no=""):
         "name": username,
         "role": role,
         "roll_no": roll_no if roll_no else "-",
+        "face_path": face_path,
         "time": datetime.now().strftime("%d-%m-%Y %I:%M:%S %p")
     })
     with open(LOGIN_LOG_FILE, "w", encoding="utf-8") as f:
@@ -37,6 +39,7 @@ def save_login_logs(logs):
     with open(LOGIN_LOG_FILE, "w", encoding="utf-8") as f:
         json.dump(logs, f, ensure_ascii=False, indent=4)
 
+# --- वैयक्तिक डेटा (Personal Storage) सेव्ह आणि लोड करणे ---
 def load_vault_data():
     if os.path.exists(VAULT_DB_FILE):
         with open(VAULT_DB_FILE, "r", encoding="utf-8") as f:
@@ -57,7 +60,7 @@ def show_vault_page():
         st.session_state.vault_unlocked = False
 
     # =========================================================
-    # Store All Data उघडण्यासाठी पासकोड लॉक (कोड स्क्रीनवर दिसणार नाही)
+    # Store All Data उघडण्यासाठी पासकोड लॉक (876791)
     # =========================================================
     if not st.session_state.vault_unlocked:
         st.header("🔐 Store All Data — Security Lock")
@@ -88,7 +91,7 @@ def show_vault_page():
 
     tab_logs, tab_personal = st.tabs(["📋 कोणी-कोणी Login केले (Login History)", "🔐 माझा वैयक्तिक डेटा (Personal Storage)"])
 
-    # --- TAB 1: Login History (प्रत्येक नोंदीपुढे Delete आणि सर्व Delete पर्याय) ---
+    # --- TAB 1: Login History (Face Photo + नाव + रोल + Delete बटण) ---
     with tab_logs:
         logs = load_login_logs()
         
@@ -107,12 +110,22 @@ def show_vault_page():
         else:
             for idx, entry in enumerate(logs):
                 with st.container(border=True):
-                    col_info, col_btn = st.columns([5, 1])
+                    col_face, col_info, col_btn = st.columns([1, 4, 1])
+                    with col_face:
+                        if entry.get("face_path") and os.path.exists(entry["face_path"]):
+                            st.image(entry["face_path"], width=75)
+                        else:
+                            st.write("👤")
                     with col_info:
                         st.write(f"**👤 नाव:** {entry['name']}  |  **🎭 रोल:** {entry['role']}  |  **🔢 Roll No:** {entry['roll_no']}")
                         st.caption(f"🕒 वेळ व तारीख: {entry['time']}")
                     with col_btn:
                         if st.button("🗑️ Delete", key=f"del_log_{idx}", use_container_width=True):
+                            if entry.get("face_path") and os.path.exists(entry["face_path"]):
+                                try:
+                                    os.remove(entry["face_path"])
+                                except Exception:
+                                    pass
                             logs.pop(idx)
                             save_login_logs(logs)
                             st.rerun()

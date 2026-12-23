@@ -8,7 +8,7 @@ import tempfile
 from google import genai
 
 # C++ कोड ऑनलाइन/बॅकअप चालवण्यासाठी तुमची API Key
-API_KEY = st.secrets["GEMINI_API_KEY"]
+API_KEY = "AQ.Ab8RN6LE9khrBUn0mAv-NoJZBLhV4ZSODVwb_nPS6p5xJFNnQA"
 client = genai.Client(api_key=API_KEY)
 
 LAB_DB = "lab_programs.json"

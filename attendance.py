@@ -1,6 +1,7 @@
 import streamlit as st
 import json
 import os
+import pandas as pd
 from datetime import date, datetime
 
 ATT_FILE = "attendance_data.json"
@@ -8,145 +9,208 @@ ATT_FILE = "attendance_data.json"
 def load_attendance():
     if os.path.exists(ATT_FILE):
         with open(ATT_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {}
+            raw = json.load(f)
+            if isinstance(raw, dict):
+                converted = []
+                for d_key, val in raw.items():
+                    converted.append({
+                        "date": d_key,
+                        "subject": "General",
+                        "teacher": val.get("teacher", "Teacher"),
+                        "records": val.get("records", {})
+                    })
+                return converted
+            return raw
+    return []
 
-def save_attendance(data):
+def save_attendance(data_list):
     with open(ATT_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=4)
+        json.dump(data_list, f, ensure_ascii=False, indent=4)
 
-def format_date_indian(iso_date_str):
-    # YYYY-MM-DD चे रूपांतर DD-MM-YYYY मध्ये करते
+def format_date_slash(iso_date_str):
     try:
         dt = datetime.strptime(iso_date_str, "%Y-%m-%d")
-        return dt.strftime("%d-%m-%Y")
+        return dt.strftime("%d/%m/%Y")
     except Exception:
         return iso_date_str
+
+def get_month_label(iso_date_str):
+    try:
+        dt = datetime.strptime(iso_date_str, "%Y-%m-%d")
+        return dt.strftime("%B %Y")
+    except Exception:
+        return iso_date_str[:7]
 
 def show_attendance_page():
     if st.button("⬅️ मुख्य डॅशबोर्डवर परत जा"):
         st.session_state.current_page = "Dashboard"
         st.rerun()
 
-    st.header("📅 Daily Attendance Portal")
-    att_data = load_attendance()
+    st.header("📅 Unlimited Teachers & Multiple Subjects Attendance")
+    att_list = load_attendance()
 
     # =========================================================
-    # १. फक्त TEACHER आणि PRINCIPAL साठी रोजची हजेरी टाकण्याचा विभाग
+    # १. MULTIPLE TEACHERS आणि PRINCIPAL साठी
     # =========================================================
     if st.session_state.role in ["Teacher", "Principal"]:
-        st.subheader("👨‍🏫 रोजची हजेरी लावा (Date-wise Attendance)")
-        
-        col_d, col_s, col_e = st.columns(3)
-        with col_d:
-            selected_date = str(st.date_input("आजची / कोणतीही तारीख निवडा:", value=date.today()))
-        with col_s:
-            start_roll = st.number_input("सुरुवातीचा रोल नंबर:", min_value=1, max_value=1000, value=1)
-        with col_e:
-            end_roll = st.number_input("शेवटचा रोल नंबर:", min_value=1, max_value=1000, value=10)
+        tab_mark, tab_monthly = st.tabs(["✍️ विषयानुसार हजेरी लावा (Mark Attendance)", "📊 १ महिन्याचा पूर्ण रेकॉर्ड (Monthly Report)"])
 
-        if start_roll > end_roll:
-            st.error("सुरुवातीचा नंबर शेवटच्या नंबरपेक्षा लहान असावा!")
-        else:
-            st.divider()
-            st.write(f"**तारीख {format_date_indian(selected_date)} साठी हजेरी निवडा:**")
-
-            existing_day = att_data.get(selected_date, {}).get("records", {})
-            current_records = {}
-
-            for roll in range(int(start_roll), int(end_roll) + 1):
-                roll_str = str(roll)
-                default_idx = 1 if existing_day.get(roll_str) == "Absent" else 0
-
-                c1, c2, c3 = st.columns([1.5, 2.5, 2])
-                with c1:
-                    st.write(f"**Roll No: {roll}**")
-                with c2:
-                    status = st.radio(
-                        f"Status_{roll}",
-                        ["Present", "Absent"],
-                        index=default_idx,
-                        horizontal=True,
-                        label_visibility="collapsed",
-                        key=f"att_{selected_date}_{roll}"
-                    )
-                    current_records[roll_str] = status
-                with c3:
-                    if status == "Present":
-                        st.markdown(
-                            "<span style='background-color:#28a745; color:white; padding:4px 14px; border-radius:6px; font-weight:bold;'>🟢 Present</span>",
-                            unsafe_allow_html=True
-                        )
-                    else:
-                        st.markdown(
-                            "<span style='background-color:#dc3545; color:white; padding:4px 14px; border-radius:6px; font-weight:bold;'>🔴 Absent</span>",
-                            unsafe_allow_html=True
-                        )
-
-            st.write("")
-            if st.button("💾 या तारखेची Attendance Save करा", type="primary", use_container_width=True):
-                att_data[selected_date] = {
-                    "teacher": st.session_state.username,
-                    "records": current_records
-                }
-                save_attendance(att_data)
-                st.success(f"✅ तारीख {format_date_indian(selected_date)} ची हजेरी सेव्ह झाली! ही तारीख विद्यार्थ्यांच्या यादीत जोडली गेली आहे.")
-
-    # =========================================================
-    # २. फक्त STUDENT साठी: रोजची हजेरी तारखेनुसार एकाच ओळीत Add होत जाईल
-    # =========================================================
-    elif st.session_state.role == "Student":
-        my_roll = st.session_state.get("roll_no", "").strip()
-        st.subheader(f"🎓 तुमची रोजची हजेरी (Roll No: {my_roll})")
-
-        if not att_data:
-            st.info("अद्याप शिक्षकांनी कोणत्याही तारखेची हजेरी टाकलेली नाही.")
-        else:
-            # सर्व तारखा जुन्या ते नवीन अशा क्रमाने लावणे (जेणेकरून रोज नवीन तारीख पुढे जोडली जाईल)
-            sorted_dates = sorted(list(att_data.keys()))
+        # --- TAB 1: कोणताही शिक्षक कितीही विषयांची स्वतंत्र हजेरी लावू शकेल ---
+        with tab_mark:
+            current_teacher = st.session_state.username.strip()
+            st.info(f"👨‍🏫 लॉगिन शिक्षक: **{current_teacher}** — तुमचा विषय टाका आणि हजेरी सेव्ह करा (कितीही शिक्षक व विषय जोडू शकता).")
             
-            my_history = []
-            present_count = 0
-            for d in sorted_dates:
-                recs = att_data[d].get("records", {})
-                if my_roll in recs:
-                    stat = recs[my_roll]
-                    my_history.append((d, stat))
-                    if stat == "Present":
-                        present_count += 1
+            # आधी वापरलेले विषय सुचवण्यासाठी
+            existing_subs = sorted(list(set(e["subject"] for e in att_list if e.get("subject"))))
+            
+            c_sub, c_d, c_s, c_e = st.columns([2, 1.5, 1.2, 1.2])
+            with c_sub:
+                subject_name = st.text_input(
+                    "तुमचा विषय टाका (Subject Name):",
+                    placeholder="उदा. Math, Fundamental, English, Physics..."
+                )
+                if existing_subs:
+                    st.caption("आधी जोडलेले विषय: " + ", ".join(existing_subs))
+            with c_d:
+                selected_date = str(st.date_input("तारीख निवडा:", value=date.today()))
+            with c_s:
+                start_roll = st.number_input("सुरुवात Roll:", min_value=1, max_value=1000, value=1)
+            with c_e:
+                end_roll = st.number_input("शेवट Roll:", min_value=1, max_value=1000, value=10)
 
-            if len(my_history) == 0:
-                st.warning(f"रोल नंबर **{my_roll}** ची हजेरी अद्याप कोणत्याही तारखेला नोंदवलेली नाही.")
+            clean_sub = subject_name.strip()
+
+            if start_roll > end_roll:
+                st.error("सुरुवातीचा नंबर शेवटच्या नंबरपेक्षा लहान असावा!")
             else:
-                total_days = len(my_history)
-                percentage = (present_count / total_days) * 100
-
-                m1, m2, m3 = st.columns(3)
-                m1.metric("एकूण नोंदवलेले दिवस", f"{total_days}")
-                m2.metric("हजर दिवस (Present)", f"{present_count}")
-                m3.metric("हजेरी टक्केवारी (%)", f"{percentage:.1f}%")
-
                 st.divider()
-                st.write("**तारीखनिहाय हजेरी (रोज नवीन तारीख पुढे जोडली जाईल):**")
+                display_sub = clean_sub if clean_sub else "Subject"
+                st.write(f"**विषय: {display_sub} | शिक्षक: {current_teacher} | तारीख: {format_date_slash(selected_date)}**")
 
-                # फक्त तारीख आणि Present/Absent असलेले कार्ड्स एकाच आडव्या ओळीत
-                cards_html = "<div style='display:flex; flex-direction:row; gap:12px; overflow-x:auto; padding:12px 4px;'>"
-                
-                for d_str, status in my_history:
-                    clean_date = format_date_indian(d_str)
-                    if status == "Present":
-                        bg_color = "#28a745"
-                        label = "🟢 Present"
+                existing_records = {}
+                for entry in att_list:
+                    if (
+                        entry["date"] == selected_date
+                        and entry["subject"].lower() == clean_sub.lower()
+                        and entry.get("teacher", "").lower() == current_teacher.lower()
+                    ):
+                        existing_records = entry.get("records", {})
+                        break
+
+                current_records = {}
+                for roll in range(int(start_roll), int(end_roll) + 1):
+                    roll_str = str(roll)
+                    default_idx = 1 if existing_records.get(roll_str) == "Absent" else 0
+
+                    c1, c2, c3 = st.columns([1.5, 2.5, 2])
+                    with c1:
+                        st.write(f"**Roll No: {roll}**")
+                    with c2:
+                        status = st.radio(
+                            f"Status_{roll}",
+                            ["Present", "Absent"],
+                            index=default_idx,
+                            horizontal=True,
+                            label_visibility="collapsed",
+                            key=f"att_{selected_date}_{clean_sub}_{current_teacher}_{roll}"
+                        )
+                        current_records[roll_str] = status
+                    with c3:
+                        if status == "Present":
+                            st.success("🟢 Present")
+                        else:
+                            st.error("🔴 Absent")
+
+                st.write("")
+                if st.button("💾 या विषयाची Attendance Save करा", type="primary", use_container_width=True):
+                    if clean_sub == "":
+                        st.error("⚠️ कृपया आधी तुमच्या विषयाचे नाव (Subject Name) टाका!")
                     else:
-                        bg_color = "#dc3545"
-                        label = "🔴 Absent"
+                        updated = False
+                        for idx, entry in enumerate(att_list):
+                            if (
+                                entry["date"] == selected_date
+                                and entry["subject"].lower() == clean_sub.lower()
+                                and entry.get("teacher", "").lower() == current_teacher.lower()
+                            ):
+                                att_list[idx] = {
+                                    "date": selected_date,
+                                    "subject": clean_sub,
+                                    "teacher": current_teacher,
+                                    "records": current_records
+                                }
+                                updated = True
+                                break
+                        if not updated:
+                            att_list.append({
+                                "date": selected_date,
+                                "subject": clean_sub,
+                                "teacher": current_teacher,
+                                "records": current_records
+                            })
 
-                    cards_html += f"""
-                    <div style='min-width:130px; background-color:{bg_color}; color:white; padding:14px 10px; border-radius:10px; text-align:center; box-shadow:0 2px 6px rgba(0,0,0,0.15); flex-shrink:0;'>
-                        <div style='font-size:15px; font-weight:bold; margin-bottom:8px;'>📅 {clean_date}</div>
-                        <div style='font-size:14px; font-weight:bold; background:rgba(0,0,0,0.22); padding:5px 8px; border-radius:6px;'>{label}</div>
-                    </div>
-                    """
-                cards_html += "</div>"
+                        save_attendance(att_list)
+                        st.success(f"✅ **{clean_sub}** ({current_teacher}) ची {format_date_slash(selected_date)} ची हजेरी स्वतंत्रपणे सेव्ह झाली आहे!")
 
-                st.markdown(cards_html, unsafe_allow_html=True)
+        # --- TAB 2: १ महिन्याचा पूर्ण तक्ता (Multiple Teachers व Multiple Subjects फिल्टरसह) ---
+        with tab_monthly:
+            if not att_list:
+                st.info("अद्याप कोणतीही हजेरी सेव्ह केलेली नाही.")
+            else:
+                months_map = {}
+                for entry in sorted(att_list, key=lambda x: x["date"]):
+                    m_key = entry["date"][:7]
+                    months_map[m_key] = get_month_label(entry["date"])
+
+                selected_m_key = st.selectbox(
+                    "महिना निवडा (Select Month):",
+                    options=list(months_map.keys())[::-1],
+                    format_func=lambda x: months_map[x]
+                )
+
+                month_entries = [e for e in att_list if e["date"].startswith(selected_m_key)]
+                all_subjects = sorted(list(set(e["subject"] for e in month_entries)))
+                all_teachers = sorted(list(set(e.get("teacher", "Teacher") for e in month_entries)))
+
+                col_f_sub, col_f_teach = st.columns(2)
+                with col_f_sub:
+                    selected_subs = st.multiselect("विषय निवडा (Multiple Subjects):", options=all_subjects, default=all_subjects)
+                with col_f_teach:
+                    selected_teachs = st.multiselect("शिक्षक निवडा (Multiple Teachers):", options=all_teachers, default=all_teachers)
+
+                filtered_entries = [
+                    e for e in month_entries
+                    if e["subject"] in selected_subs and e.get("teacher", "Teacher") in selected_teachs
+                ]
+                filtered_entries = sorted(filtered_entries, key=lambda x: (x["date"], x["subject"]))
+
+                if not filtered_entries:
+                    st.warning("निवडलेल्या फिल्टरसाठी कोणतीही हजेरी आढळली नाही.")
+                else:
+                    all_rolls = set()
+                    for e in filtered_entries:
+                        all_rolls.update(e.get("records", {}).keys())
+                    sorted_rolls = sorted(list(all_rolls), key=lambda x: int(x) if x.isdigit() else 9999)
+
+                    table_rows = []
+                    for r in sorted_rolls:
+                        row_dict = {"Roll No": r}
+                        p_cnt = 0
+                        t_cnt = 0
+                        for e in filtered_entries:
+                            col_header = f"{e['subject']} - {e.get('teacher', '')} ({format_date_slash(e['date'])})"
+                            val = e.get("records", {}).get(r, "-")
+                            if val == "Present":
+                                row_dict[col_header] = "🟢 P"
+                                p_cnt += 1
+                                t_cnt += 1
+                            elif val == "Absent":
+                                row_dict[col_header] = "🔴 A"
+                                t_cnt += 1
+                            else:
+                                row_dict[col_header] = "-"
+                        row_dict["Total Present"] = f"{p_cnt}/{t_cnt}"
+                        row_dict["Percentage"] = f"{(p_cnt/t_cnt*100):.1f}%" if t_cnt > 0 else "0%"
+                        table_rows.append(row_dict)
+
+                    df_month = pd.DataFrame(table_rows)

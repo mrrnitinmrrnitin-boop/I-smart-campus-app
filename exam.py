@@ -3,7 +3,7 @@ from google import genai
 import json
 
 # तुमची API Key येथे जोडली आहे
-API_KEY = st.secrets["GEMINI_API_KEY"]
+API_KEY = "AQ.Ab8RN6LE9khrBUn0mAv-NoJZBLhV4ZSODVwb_nPS6p5xJFNnQA"
 client = genai.Client(api_key=API_KEY)
 
 def show_exam_page():
